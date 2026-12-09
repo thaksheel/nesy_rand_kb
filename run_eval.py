@@ -1,38 +1,68 @@
-import pandas as pd
-import numpy as np
-from matplotlib import pyplot as plt
+import warnings
 
-from src.manager import KBManager
-from src.evaluation import Evaluation
+from dotenv import load_dotenv
 
-for ref in [True, False]:
-    results = []
-    for i in range(5):
-        kbm = KBManager(
-            kb_path=f"./data/rand_kb{i+1}.txt",
-            instruction_path="./data/ins.txt",
-            queries_path=f"./data/test_queries{i+1}.txt",
-            reference_path="./data/reference.txt",
-        )
-        kb_data = kbm.get_kb_data(add_reference=ref)
-        modelname = "meta-llama/Llama-3.1-8B-Instruct"
-        modelname = "Qwen/Qwen2.5-7B-Instruct"
-        evaluation = Evaluation(
-            model_name=modelname, 
-            device="cuda", 
-        )
-        custom_truth = np.ones(len(kb_data))
-        result = evaluation.evaluate_kb(kbd=kb_data, custom_truth=custom_truth)
-        df_raw = pd.DataFrame({"preds": result.preds, "trues": result.trues})
-        r = "w" if ref else "wo"
-        df_raw.to_excel(f"./exports/qwne25_kb{i}_{r}_ref_all.xlsx")
-        print(
-            f"\n\naccuracy={result.accuracy:.4f} "
-            f"f1_macro={result.f1_macro:.4f} "
-            f"f1={result.f1} "
-        )
-        results.append(result)
-    df_results = pd.DataFrame([d.__dict__ for d in results])
-    df_results.to_excel(f"./exports/qwen25_rslt_{r}_ref.xlsx")
+from src import (
+    MODELS,
+    AnswerFormat,
+    BaselineConfig,
+    Benchmark,
+    Config,
+    DatasetBuilder,
+    EvalConfig,
+    Methods,
+    PaperReport,
+    PreprocessConfig,
+    Prompt,
+    ReportConfig,
+)
+
+warnings.filterwarnings("ignore", category=FutureWarning, message=r".*_check_is_size.*")
+load_dotenv()
+
+config = Config(
+    models=[
+        MODELS["gpt-4o"],
+        MODELS["gpt-5"],
+        MODELS["gpt-6-luna"],
+        MODELS["qwen3-8b"],
+    ],
+    prompts=[
+        Prompt(method=m, num_examples=10, answer_format=AnswerFormat.REASONING)
+        for m in Methods
+    ],
+    nesy=(),
+    preprocess=PreprocessConfig(
+        run=True,
+        raw_dir="./data/kb",
+        out_dir="./data/processed",
+        datasets=("navigation", "inspection"),
+        kb_ids=tuple(range(1, 11)),
+        kb_template="{raw_dir}/{dataset}/rand_kb{kb}.txt",
+        queries_template="{raw_dir}/{dataset}/queries{kb}.txt",
+    ),
+    evaluation=EvalConfig(
+        datasets=("navigation", "inspection"),
+        n_samples=5,
+        limit_per_kb=None,
+        reference_path="./data/reference.txt",
+        out_dir="./exports",
+    ),
+    baselines=BaselineConfig(
+        run=True,
+        data_dir="./data/baselines",
+        datasets=("ProntoQA", "ProofWriter", "LogicNLI"),
+        limit=100,
+    ),
+    report=ReportConfig(out_dir="./exports/paper", figure_method="zero_shot"),
+)
+
+if config.preprocess.run:
+    DatasetBuilder(config.preprocess).build()
+
+records = Benchmark(config).run()
+
+if config.report.run:
+    PaperReport(config.report).build(records)
 
 print("END")

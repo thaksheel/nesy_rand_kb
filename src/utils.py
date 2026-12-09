@@ -1,64 +1,89 @@
-import numpy as np 
 from dataclasses import dataclass, field
-from typing import List, Optional, Literal, Any, Dict
-from numpy.typing import NDArray
-from enum import Enum 
+from typing import List, Optional, Tuple
+
+BINARY = ("True", "False")
 
 
 @dataclass
-class KBData: 
-    qid: int 
-    query:str 
-    prompt: str 
-    groundtruth: bool
-    depths: int  
-    messages: List[Dict[str, str]] = field(default_factory=list)
-    method: str = ""
-    shots: str = ""
+class Example:
+    """One problem: a RandKB query or a baseline question.
+
+    Parameters
+    ----------
+    family : {"randkb", "baseline"}
+        Where the problem comes from.
+    dataset : str
+        Dataset name, e.g. ``"navigation"`` or ``"ProntoQA"``.
+    kb_id : int
+        KB number for RandKB, 0 for baselines.
+    qid : int
+        Query index inside its KB, or problem index inside a baseline.
+    query : str
+        The RandKB query atom or the baseline question.
+    label : str
+        Gold answer, one of `options`.
+    depth : int, default=-1
+        Reasoning steps of the shortest proof; -1 when there is none or it is unknown.
+    context : list of str
+        KB statements, or the baseline passage as a single item.
+    options : tuple of str, default=("True", "False")
+        Possible answers.
+    source_id : str, default=""
+        Original id of a baseline problem.
+    """
+
+    family: str
+    dataset: str
+    kb_id: int
+    qid: int
+    query: str
+    label: str
+    depth: int = -1
+    context: List[str] = field(default_factory=list)
+    options: Tuple[str, ...] = BINARY
+    source_id: str = ""
+
+    @property
+    def uid(self) -> str:
+        return f"{self.dataset}/{self.kb_id}/{self.qid}"
 
 
 @dataclass
-class Results: 
-    accuracy: float 
-    f1_macro: float 
-    f1: NDArray 
-    true_pos: NDArray 
-    true_neg: NDArray 
-    false_neg: NDArray 
-    false_pos: NDArray 
-    balanced_accuracy: NDArray 
-    preds: NDArray
-    trues: NDArray  
-    input_token_avg: int 
-    input_token: NDArray
-    output_token: int 
-    output_token_avg: NDArray
+class LLMOut:
+    """One model response with its token usage."""
+
+    response: str
+    input_token: int
+    output_token: int
+    model_name: str
+    provider: str
+    reasoning_token: int = 0
 
 
 @dataclass
-class LLMOut: 
-    response: str 
-    input_token:int 
-    output_token: int 
-    model_name: str 
-    provider: str 
+class Prediction:
+    """What a method returns for one problem and one sample.
 
+    Parameters
+    ----------
+    answer : str or None
+        Parsed answer, one of the example's options; None if it could not be parsed.
+    reasoning : str or None
+        Reasoning text returned by the model.
+    steps : float or None
+        Reasoning steps reported by the model or counted from its reasoning.
+    input_tokens, output_tokens : int
+        Tokens over all LLM calls for this problem.
+    llm_calls : int
+        LLM calls made for this problem.
+    response : str
+        Raw text of the last response.
+    """
 
-class OpenModelSelection(Enum):
-    tllama = "TinyLlama/TinyLlama-1.1B-Chat-v1.0"
-    qwen38_27b = "Qwen/Qwen3.8-27B"
-    llama31_8b = "meta-llama/Llama-3.1-8B-Instruct" 
-    qwen25_7b = "Qwen/Qwen2.5-7B-Instruct" 
-    qwen3_8b = "Qwen/Qwen3-8B"
-
-
-class CloseModelSelection(Enum):
-    gpt6_luna = "gpt-6-luna"
-    gpt6_sol = "gpt-6-sol"
-    gpt6_astra = "gpt-6-astra"
-    gpt56_sol = "gpt-5.6-sol"
-    gpt56_luna = "gpt-5.6-luna"
-    gpt56_terra = "gpt-5.6-terra"
-    opus55 = "claude-opus-5-5"
-    sonnet55 = "claude-sonnet-5-5"
-    haiku55 = "claude-haiku-5-5"
+    answer: Optional[str]
+    reasoning: Optional[str]
+    steps: Optional[float]
+    input_tokens: int
+    output_tokens: int
+    llm_calls: int
+    response: str = ""
