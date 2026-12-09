@@ -20,15 +20,21 @@ from src import (
 warnings.filterwarnings("ignore", category=FutureWarning, message=r".*_check_is_size.*")
 load_dotenv()
 
-config = Config(
+cfg = Config(
     models=[
-        MODELS["gpt-4o"],
-        MODELS["gpt-5"],
+        MODELS["gpt-4.1"],
+        MODELS["gpt-5.6-luna"],
         MODELS["gpt-6-luna"],
         MODELS["qwen3-8b"],
+        MODELS["llama3.1-8b"],
+        MODELS["qwen3.8-27b"],
     ],
     prompts=[
-        Prompt(method=m, num_examples=10, answer_format=AnswerFormat.REASONING)
+        Prompt(
+            method=m,
+            num_examples=10,
+            answer_format=AnswerFormat.REASONING if m.is_cot else AnswerFormat.ANSWER,
+        )
         for m in Methods
     ],
     nesy=(),
@@ -36,33 +42,32 @@ config = Config(
         run=True,
         raw_dir="./data/kb",
         out_dir="./data/processed",
-        datasets=("navigation", "inspection"),
         kb_ids=tuple(range(1, 11)),
-        kb_template="{raw_dir}/{dataset}/rand_kb{kb}.txt",
-        queries_template="{raw_dir}/{dataset}/queries{kb}.txt",
+        kb_template="{raw_dir}/rand_kb{kb}.txt",
+        queries_template="{raw_dir}/queries{kb}.txt",
     ),
     evaluation=EvalConfig(
-        datasets=("navigation", "inspection"),
         n_samples=5,
         limit_per_kb=None,
         reference_path="./data/reference.txt",
-        out_dir="./exports",
+        out_dir="./exports/w50",
     ),
     baselines=BaselineConfig(
         run=True,
         data_dir="./data/baselines",
-        datasets=("ProntoQA", "ProofWriter", "LogicNLI"),
-        limit=100,
+        datasets=("ProntoQA", "ProofWriter"),
+        # datasets=("ProntoQA", "ProofWriter", "LogicNLI"),
+        limit=None,
     ),
     report=ReportConfig(out_dir="./exports/paper", figure_method="zero_shot"),
 )
 
-if config.preprocess.run:
-    DatasetBuilder(config.preprocess).build()
+if cfg.preprocess.run:
+    DatasetBuilder(cfg.preprocess).build()
 
-records = Benchmark(config).run()
+records = Benchmark(cfg).run()
 
-if config.report.run:
-    PaperReport(config.report).build(records)
+if cfg.report.run:
+    PaperReport(cfg.report).build(records)
 
 print("END")

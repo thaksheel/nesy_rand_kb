@@ -1,6 +1,6 @@
 import os
 import re
-from typing import Dict, List, Tuple
+from typing import List, Tuple
 
 import pandas as pd
 
@@ -10,13 +10,13 @@ _QUERY = re.compile(r"^\[(.*?)\]\s*,\s*(YES|NO)\s*,\s*(-?\d+)\.?$")
 
 
 class DatasetBuilder:
-    """Combine the raw per-KB files of each dataset into two CSV files.
+    """Combine the raw per-KB files into two CSV files.
 
-    For every dataset it writes
+    It writes
 
-    - ``<dataset>_kbs.csv`` with columns ``kb_id, statement_id, statement, kind``,
+    - ``kbs.csv`` with columns ``kb_id, statement_id, statement, kind``,
       one row per fact or rule;
-    - ``<dataset>_queries.csv`` with columns ``kb_id, qid, query, label, depth``,
+    - ``queries.csv`` with columns ``kb_id, qid, query, label, depth``,
       one row per query, where ``depth`` is the number of reasoning steps
       at the end of each raw query line.
 
@@ -25,17 +25,16 @@ class DatasetBuilder:
     Parameters
     ----------
     cfg : PreprocessConfig
-        Paths, datasets and KB numbers.
+        Paths and KB numbers.
     """
 
     def __init__(self, cfg: PreprocessConfig):
         self.cfg = cfg
 
-    def paths(self, dataset: str) -> Tuple[str, str]:
-        """Paths of the combined KB and queries files of `dataset`."""
-        out = self.cfg.out_dir
-        return os.path.join(out, f"{dataset}_kbs.csv"), os.path.join(
-            out, f"{dataset}_queries.csv"
+    def paths(self) -> Tuple[str, str]:
+        """Paths of the combined KB and queries files."""
+        return os.path.join(self.cfg.out_dir, "kbs.csv"), os.path.join(
+            self.cfg.out_dir, "queries.csv"
         )
 
     @staticmethod
@@ -67,9 +66,14 @@ class DatasetBuilder:
                 rows.append((q, "True" if label == "YES" else "False", int(depth)))
         return rows
 
-    def build_dataset(self, dataset: str) -> Tuple[str, str]:
-        """Write the two combined files of one dataset and return their paths."""
-        kb_path, q_path = self.paths(dataset)
+    def build(self) -> Tuple[str, str]:
+        """Write the two combined files and return their paths.
+
+        Returns
+        -------
+        kbs_csv, queries_csv : str
+        """
+        kb_path, q_path = self.paths()
         if (
             not self.cfg.overwrite
             and os.path.exists(kb_path)
@@ -78,7 +82,7 @@ class DatasetBuilder:
             return kb_path, q_path
         kbs, queries = [], []
         for kb in self.cfg.kb_ids:
-            fill = dict(raw_dir=self.cfg.raw_dir, dataset=dataset, kb=kb)
+            fill = dict(raw_dir=self.cfg.raw_dir, kb=kb)
             for i, s in enumerate(self.read_kb(self.cfg.kb_template.format(**fill))):
                 kbs.append(
                     dict(
@@ -96,13 +100,3 @@ class DatasetBuilder:
         pd.DataFrame(kbs).to_csv(kb_path, index=False)
         pd.DataFrame(queries).to_csv(q_path, index=False)
         return kb_path, q_path
-
-    def build(self) -> Dict[str, Tuple[str, str]]:
-        """Build every dataset in the config.
-
-        Returns
-        -------
-        dict
-            ``{dataset: (kbs_csv, queries_csv)}``.
-        """
-        return {d: self.build_dataset(d) for d in self.cfg.datasets}

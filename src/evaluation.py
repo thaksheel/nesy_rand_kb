@@ -14,7 +14,7 @@ from .llm_provider import LLMProvider
 from .methods import NESY_METHODS, NesySolver, PromptingSolver, Solver
 from .metrics import GROUP, summarize
 from .prompts import PromptBuilder
-from .utils import Example
+from .utils import RANDKB, Example
 
 RECORD_COLUMNS = [
     "model",
@@ -155,7 +155,7 @@ class Benchmark:
 
     Parameters
     ----------
-    cfg : Config
+    config : Config
         Master configuration from the run file.
 
     Examples
@@ -164,26 +164,27 @@ class Benchmark:
     >>> summary = summarize(records)
     """
 
-    def __init__(self, cfg: Config):
-        self.cfg = cfg
-        self.evaluator = Evaluator(cfg.evaluation)
+    def __init__(self, config: Config):
+        self.config = config
+        self.evaluator = Evaluator(config.evaluation)
 
     def load_examples(self) -> Dict[Tuple[str, str], List[Example]]:
         """Examples grouped by ``(family, dataset)``."""
-        c = self.cfg
+        self.config = self.config
         out: Dict[Tuple[str, str], List[Example]] = {}
-        if c.evaluation.run:
-            for d in c.evaluation.datasets:
-                out[("randkb", d)] = load_randkb(
-                    c.preprocess.out_dir,
-                    d,
-                    c.evaluation.kb_ids,
-                    c.evaluation.limit_per_kb,
-                )
-        if c.baselines.run:
-            for d in c.baselines.datasets:
+        if self.config.evaluation.run:
+            out[("randkb", RANDKB)] = load_randkb(
+                self.config.preprocess.out_dir,
+                self.config.evaluation.kb_ids,
+                self.config.evaluation.limit_per_kb,
+            )
+        if self.config.baselines.run:
+            for d in self.config.baselines.datasets:
                 out[("baseline", d)] = load_baseline(
-                    c.baselines.data_dir, d, c.baselines.split, c.baselines.limit
+                    self.config.baselines.data_dir,
+                    d,
+                    self.config.baselines.split,
+                    self.config.baselines.limit,
                 )
         return out
 
@@ -193,14 +194,14 @@ class Benchmark:
         NeSy methods that do not implement ``solve`` yet are skipped with a warning.
         """
         ref = ""
-        if self.cfg.evaluation.reference_path:
-            with open(self.cfg.evaluation.reference_path) as f:
+        if self.config.evaluation.reference_path:
+            with open(self.config.evaluation.reference_path) as f:
                 ref = f.read()
-        for p in self.cfg.prompts:
+        for p in self.config.prompts:
             yield PromptingSolver(
-                llm, PromptBuilder(p, pool, ref, self.cfg.baselines.num_examples)
+                llm, PromptBuilder(p, pool, ref, self.config.baselines.num_examples)
             )
-        for name in self.cfg.nesy:
+        for name in self.config.nesy:
             cls = NESY_METHODS[name]
             if cls.solve is NesySolver.solve:
                 warnings.warn(
@@ -223,7 +224,7 @@ class Benchmark:
         data = self.load_examples()
         pool = [e for exs in data.values() for e in exs]
         frames = []
-        for mc in self.cfg.models:
+        for mc in self.config.models:
             llm = LLMProvider(mc)
             workers = mc.max_workers if llm.parallel else 1
             for solver in self.solvers(llm, pool):
@@ -242,7 +243,7 @@ class Benchmark:
         return records
 
     def save(self, records: pd.DataFrame):
-        out = self.cfg.evaluation.out_dir
+        out = self.config.evaluation.out_dir
         os.makedirs(out, exist_ok=True)
         records.drop(columns=["response"], errors="ignore").to_csv(
             os.path.join(out, "records.csv"), index=False

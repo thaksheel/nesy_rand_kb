@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
 BINARY = ("True", "False")
+RANDKB = "RandKB"
 
 
 @dataclass
@@ -13,7 +14,7 @@ class Example:
     family : {"randkb", "baseline"}
         Where the problem comes from.
     dataset : str
-        Dataset name, e.g. ``"navigation"`` or ``"ProntoQA"``.
+        ``"RandKB"`` or the baseline name, e.g. ``"ProntoQA"``.
     kb_id : int
         KB number for RandKB, 0 for baselines.
     qid : int

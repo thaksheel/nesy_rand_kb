@@ -11,6 +11,7 @@ import pandas as pd
 
 from .config import ReportConfig
 from .metrics import GROUP, summarize
+from .utils import RANDKB
 
 DETAIL = [
     ("accuracy", "Acc.", True),
@@ -49,6 +50,11 @@ def method_order(names) -> List[str]:
     """Methods in the order zero-shot, zero-shot CoT, few-shot, few-shot CoT, then NeSy methods."""
     rank = {"zero_shot": 0, "zero_shot_cot": 1, "few_shot": 2, "few_shot_cot": 3}
     return sorted(dict.fromkeys(names), key=lambda n: (rank.get(n.split("-")[0], 4), n))
+
+
+def suffix(dataset: str) -> str:
+    """File-name suffix: none for RandKB, ``_<name>`` for a baseline."""
+    return "" if dataset == RANDKB else f"_{dataset}"
 
 
 def tex(s) -> str:
@@ -117,48 +123,31 @@ class PaperReport:
         return f"\\begin{{{env}}}[t]\n\\centering\n\\small\n\\caption{{{caption}}}\\label{{{label}}}\n{inner}\n\\end{{{env}}}\n"
 
     def table_main(self, s: pd.DataFrame) -> Optional[str]:
-        """Accuracy of every model (rows) and method (columns) on each RandKB dataset."""
+        """Accuracy on RandKB of every model (rows) and method (columns)."""
         s = s[s.family == "randkb"]
         if s.empty:
             return None
-        datasets, methods, models = (
-            sorted(s.dataset.unique()),
-            method_order(s.method),
-            list(dict.fromkeys(s.model)),
-        )
-        top = " & ".join(
-            f"\\multicolumn{{{len(methods)}}}{{c}}{{{tex(d.title())}}}"
-            for d in datasets
-        )
-        sub = " & ".join(tex(method_label(m)) for _ in datasets for m in methods)
-        rule = " ".join(
-            f"\\cmidrule(lr){{{2 + i * len(methods)}-{1 + (i + 1) * len(methods)}}}"
-            for i in range(len(datasets))
-        )
-        header = f" & {top} \\\\\n{rule}\nModel & {sub}"
-        best = s.groupby(["dataset", "method"]).accuracy.max()
+        methods, models = method_order(s.method), list(dict.fromkeys(s.model))
+        best = s.groupby("method").accuracy.max()
         rows = []
         for mo in models:
             cells = []
-            for d in datasets:
-                for me in methods:
-                    r = s[(s.model == mo) & (s.dataset == d) & (s.method == me)]
-                    if r.empty:
-                        cells.append("--")
-                        continue
-                    r = r.iloc[0]
-                    cells.append(
-                        self._pm(
-                            r.accuracy, r.accuracy_std, bold=r.accuracy == best[(d, me)]
-                        )
-                    )
+            for me in methods:
+                r = s[(s.model == mo) & (s.method == me)]
+                if r.empty:
+                    cells.append("--")
+                    continue
+                r = r.iloc[0]
+                cells.append(
+                    self._pm(r.accuracy, r.accuracy_std, bold=r.accuracy == best[me])
+                )
             rows.append(f"{tex(mo)} & " + " & ".join(cells) + " \\\\")
         n = s["n_samples"].max()
         return self._write(
             "tab_randkb_main",
             self._table(
-                "l" + "c" * len(datasets) * len(methods),
-                header,
+                "l" + "c" * len(methods),
+                "Model & " + " & ".join(tex(method_label(m)) for m in methods),
                 rows,
                 f"Accuracy (\\%) on RandKB, mean $\\pm$ standard deviation over {n} samples per query. Best per column in bold.",
                 "tab:randkb-main",
@@ -193,21 +182,21 @@ class PaperReport:
                 )
             paths.append(
                 self._write(
-                    f"tab_{family}_metrics_{d}",
+                    f"tab_{family}_metrics{suffix(d)}",
                     self._table(
                         "ll" + "c" * len(cols),
                         header,
                         rows,
                         f"All metrics on {tex(d)}. Rates in \\%, mean $\\pm$ standard deviation over samples; "
                         "TP/TN/FP/FN, RMSE and MAE (predicted steps vs. gold depth), tokens and LLM calls are means per query.",
-                        f"tab:{family}-metrics-{d}",
+                        f"tab:{family}-metrics{suffix(d).replace('_', '-')}",
                     ),
                 )
             )
         return paths
 
     def table_depth(self, sd: pd.DataFrame) -> List[str]:
-        """Accuracy by reasoning step for `figure_method`, one table per RandKB dataset."""
+        """Accuracy on RandKB by reasoning step for `figure_method`."""
         paths = []
         sd = sd[(sd.family == "randkb") & (sd.method == self.cfg.figure_method)]
         for d, g in sd.groupby("dataset"):
@@ -230,14 +219,14 @@ class PaperReport:
                 rows.append(f"{tex(mo)} & " + " & ".join(cells) + " \\\\")
             paths.append(
                 self._write(
-                    f"tab_randkb_depth_{d}",
+                    f"tab_randkb_depth{suffix(d)}",
                     self._table(
                         "l" + "c" * len(depths),
                         "Model & " + head,
                         rows,
-                        f"Accuracy (\\%) by reasoning steps on {tex(d)} with {tex(method_label(self.cfg.figure_method))} prompting. "
+                        f"Accuracy (\\%) on RandKB by reasoning steps with {tex(method_label(self.cfg.figure_method))} prompting. "
                         "Column headers give the proof depth and the number of queries; NO = queries that are not derivable.",
-                        f"tab:randkb-depth-{d}",
+                        "tab:randkb-depth",
                     ),
                 )
             )
@@ -343,8 +332,8 @@ class PaperReport:
                 ax.set_ylim(0, 100)
             ax.grid(alpha=0.3)
             ax.legend(frameon=False, fontsize=8)
-            ax.set_title(f"{d} · {method_label(self.cfg.figure_method)}", fontsize=9)
-            paths.append(self._save(fig, f"fig_{metric}_by_depth_{d}"))
+            ax.set_title(f"{d}, {method_label(self.cfg.figure_method)}", fontsize=9)
+            paths.append(self._save(fig, f"fig_{metric}_by_depth{suffix(d)}"))
         return paths
 
     def figure_methods(self, s: pd.DataFrame) -> List[str]:
@@ -370,7 +359,7 @@ class PaperReport:
             ax.grid(axis="y", alpha=0.3)
             ax.legend(frameon=False, fontsize=7, ncol=2)
             ax.set_title(d, fontsize=9)
-            paths.append(self._save(fig, f"fig_methods_{d}"))
+            paths.append(self._save(fig, f"fig_methods{suffix(d)}"))
         return paths
 
     def build(self, records: pd.DataFrame) -> Dict[str, List[str]]:

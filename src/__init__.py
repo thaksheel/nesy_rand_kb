@@ -1,4 +1,4 @@
-from .utils import BINARY, Example, LLMOut, Prediction
+from .utils import BINARY, RANDKB, Example, LLMOut, Prediction
 from .prompts import AnswerFormat, Methods, Prompt, PromptBuilder, parse_response
 from .config import (
     BaselineConfig,
@@ -19,6 +19,7 @@ from .report import PaperReport
 
 __all__ = [
     "BINARY",
+    "RANDKB",
     "Example",
     "LLMOut",
     "Prediction",

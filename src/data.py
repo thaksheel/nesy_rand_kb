@@ -5,23 +5,20 @@ from typing import List, Optional, Sequence
 
 import pandas as pd
 
-from .utils import BINARY, Example
+from .utils import BINARY, RANDKB, Example
 
 
 def load_randkb(
     processed_dir: str,
-    dataset: str,
     kb_ids: Optional[Sequence[int]] = None,
     limit_per_kb: Optional[int] = None,
 ) -> List[Example]:
-    """Load one RandKB dataset from the combined files of ``DatasetBuilder``.
+    """Load RandKB from the combined files of ``DatasetBuilder``.
 
     Parameters
     ----------
     processed_dir : str
-        Folder with ``<dataset>_kbs.csv`` and ``<dataset>_queries.csv``.
-    dataset : str
-        Dataset name, e.g. ``"navigation"``.
+        Folder with ``kbs.csv`` and ``queries.csv``.
     kb_ids : sequence of int or None, default=None
         KBs to keep. None keeps all.
     limit_per_kb : int or None, default=None
@@ -32,11 +29,14 @@ def load_randkb(
     list of Example
         Every query of a KB shares that KB's statement list as its context.
     """
-    kbs = pd.read_csv(os.path.join(processed_dir, f"{dataset}_kbs.csv"))
-    queries = pd.read_csv(os.path.join(processed_dir, f"{dataset}_queries.csv"))
+    kbs = pd.read_csv(os.path.join(processed_dir, "kbs.csv"))
+    queries = pd.read_csv(os.path.join(processed_dir, "queries.csv"))
     if kb_ids is not None:
         queries = queries[queries.kb_id.isin(kb_ids)]
-    context = {k: g.sort_values("statement_id").statement.tolist() for k, g in kbs.groupby("kb_id")}
+    context = {
+        k: g.sort_values("statement_id").statement.tolist()
+        for k, g in kbs.groupby("kb_id")
+    }
     out = []
     for kb_id, g in queries.groupby("kb_id", sort=True):
         g = g.sort_values("qid")
@@ -46,7 +46,7 @@ def load_randkb(
             out.append(
                 Example(
                     family="randkb",
-                    dataset=dataset,
+                    dataset=RANDKB,
                     kb_id=int(kb_id),
                     qid=int(r.qid),
                     query=r.query,
@@ -59,15 +59,23 @@ def load_randkb(
     return out
 
 
+DEFAULT_OPTIONS = {
+    "LogicNLI": ("True", "False", "Unknown", "Self-contradictory"),
+}
+
+
 def _option_text(opt: str) -> str:
     return re.sub(r"^\s*\(?[A-Za-z]\)\s*", "", opt).strip()
 
 
-def load_baseline(data_dir: str, name: str, split: str = "dev", limit: Optional[int] = None) -> List[Example]:
+def load_baseline(
+    data_dir: str, name: str, split: str = "dev", limit: Optional[int] = None
+) -> List[Example]:
     """Load ProntoQA, ProofWriter or LogicNLI in the Logic-LM / Aristotle JSON format.
 
     Each record holds ``context``, ``question``, ``options`` such as
     ``["A) True", "B) False", "C) Unknown"]`` and ``answer`` as a letter or option text.
+    Records without ``options`` (LogicNLI) take them from ``DEFAULT_OPTIONS[name]``.
 
     Parameters
     ----------
@@ -89,7 +97,12 @@ def load_baseline(data_dir: str, name: str, split: str = "dev", limit: Optional[
         records = records[:limit]
     out = []
     for i, r in enumerate(records):
-        options = tuple(_option_text(o) for o in r["options"])
+        raw = r.get("options") or DEFAULT_OPTIONS.get(name)
+        if raw is None:
+            raise ValueError(
+                f"{name} records have no 'options'; add them to DEFAULT_OPTIONS in data.py."
+            )
+        options = tuple(_option_text(o) for o in raw)
         answer = str(r["answer"]).strip()
         if len(answer) == 1 and answer.isalpha():
             label = options[ord(answer.upper()) - ord("A")]

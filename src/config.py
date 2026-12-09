@@ -12,29 +12,26 @@ class PreprocessConfig:
     ----------
     run : bool, default=True
         Run the preprocessing step before the evaluation.
-    raw_dir : str, default="./data/raw"
+    raw_dir : str, default="./data/kb"
         Folder holding the raw per-KB files.
     out_dir : str, default="./data/processed"
-        Folder for the combined ``<dataset>_kbs.csv`` and ``<dataset>_queries.csv``.
-    datasets : tuple of str, default=("navigation", "inspection")
-        Dataset names, one combined KB file and one queries file each.
+        Folder for the combined ``kbs.csv`` and ``queries.csv``.
     kb_ids : tuple of int, default=(1, ..., 10)
-        KB numbers to read for every dataset.
-    kb_template : str
-        Path of one raw KB file. ``{raw_dir}``, ``{dataset}`` and ``{kb}`` are filled in.
-    queries_template : str
+        KB numbers to read.
+    kb_template : str, default="{raw_dir}/rand_kb{kb}.txt"
+        Path of one raw KB file. ``{raw_dir}`` and ``{kb}`` are filled in.
+    queries_template : str, default="{raw_dir}/queries{kb}.txt"
         Path of the raw queries file that goes with KB ``{kb}``.
     overwrite : bool, default=False
         Rebuild the combined files even if they already exist.
     """
 
     run: bool = True
-    raw_dir: str = "./data/raw"
+    raw_dir: str = "./data/kb"
     out_dir: str = "./data/processed"
-    datasets: Tuple[str, ...] = ("navigation", "inspection")
     kb_ids: Tuple[int, ...] = tuple(range(1, 11))
-    kb_template: str = "{raw_dir}/{dataset}/facts/rand_kb{kb}.txt"
-    queries_template: str = "{raw_dir}/{dataset}/queries/queries{kb}.txt"
+    kb_template: str = "{raw_dir}/rand_kb{kb}.txt"
+    queries_template: str = "{raw_dir}/queries{kb}.txt"
     overwrite: bool = False
 
 
@@ -121,9 +118,7 @@ class EvalConfig:
     Parameters
     ----------
     run : bool, default=True
-        Evaluate on RandKB.
-    datasets : tuple of str, default=("navigation", "inspection")
-        RandKB datasets to evaluate, read from the preprocessing output.
+        Evaluate on RandKB, read from the preprocessing output.
     kb_ids : tuple of int or None, default=None
         KBs to evaluate. None evaluates every KB in the combined files.
     limit_per_kb : int or None, default=None
@@ -141,7 +136,6 @@ class EvalConfig:
     """
 
     run: bool = True
-    datasets: Tuple[str, ...] = ("navigation", "inspection")
     kb_ids: Optional[Tuple[int, ...]] = None
     limit_per_kb: Optional[int] = None
     n_samples: int = 5
