@@ -1,6 +1,6 @@
 import warnings
-
 from dotenv import load_dotenv
+from transformers import logging
 
 from src import (
     MODELS,
@@ -17,17 +17,19 @@ from src import (
     ReportConfig,
 )
 
-warnings.filterwarnings("ignore", category=FutureWarning, message=r".*_check_is_size.*")
+warnings.filterwarnings("ignore")
+logging.set_verbosity_error()
 load_dotenv()
 
 cfg = Config(
     models=[
-        MODELS["gpt-4.1"],
-        MODELS["gpt-5.6-luna"],
-        MODELS["gpt-6-luna"],
-        MODELS["qwen3-8b"],
-        MODELS["llama3.1-8b"],
+        # MODELS["gpt-4.1"],
+        # MODELS["gpt-5.6-luna"],
+        # MODELS["gpt-6-luna"],
+        MODELS["llama4-scout-17B"],
         MODELS["qwen3.8-27b"],
+        MODELS["llama3.1-8b"],
+        MODELS["qwen3-8b"],
     ],
     prompts=[
         Prompt(

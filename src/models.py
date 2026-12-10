@@ -32,6 +32,13 @@ MODELS = {
         temperature=0.6,
         max_new_tokens=4096,
     ),
+    "llama4-scout-17B": ModelConfig(
+        "Llama-4-Scout-17B-16E",
+        "hf",
+        "meta-llama/Llama-4-Scout-17B-16E-Instruct",
+        temperature=0.6,
+        max_new_tokens=4096,
+    ),
     "mock": ModelConfig("Mock", "mock", "mock"),
 }
 """Ready-made model settings. Copy one with ``dataclasses.replace`` to change a field."""
