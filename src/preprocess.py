@@ -15,10 +15,10 @@ class DatasetBuilder:
     It writes
 
     - ``kbs.csv`` with columns ``kb_id, statement_id, statement, kind``,
-      one row per fact or rule;
+        one row per fact or rule;
     - ``queries.csv`` with columns ``kb_id, qid, query, label, depth``,
-      one row per query, where ``depth`` is the number of reasoning steps
-      at the end of each raw query line.
+        one row per query, where ``depth`` is the number of reasoning steps
+        at the end of each raw query line.
 
     Queries keep their ``kb_id``, so each query is still paired with its own KB.
 

@@ -14,7 +14,7 @@ from .data import load_baseline, load_randkb
 from .llm_provider import LLMProvider
 from .methods import NESY_METHODS, NesySolver, PromptingSolver, Solver
 from .metrics import run_metrics, summarize
-from .evaluation import Benchmark, Evaluator
+from .evaluation import Benchmark, Evaluator, export_excel, load_records, progress
 from .report import PaperReport
 
 __all__ = [
@@ -47,5 +47,8 @@ __all__ = [
     "summarize",
     "Benchmark",
     "Evaluator",
+    "export_excel",
+    "load_records",
+    "progress",
     "PaperReport",
 ]

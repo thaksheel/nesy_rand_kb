@@ -62,6 +62,10 @@ def load_randkb(
 DEFAULT_OPTIONS = {
     "LogicNLI": ("True", "False", "Unknown", "Self-contradictory"),
 }
+"""Answer options for benchmarks whose records have no ``options`` key, in A, B, C, D order.
+
+PLACEHOLDER: confirm that A-D in your LogicNLI file map to these labels in this order.
+"""
 
 
 def _option_text(opt: str) -> str:
