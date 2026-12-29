@@ -1,6 +1,6 @@
 import os
 import re
-from typing import Dict, List, Optional
+from typing import Optional
 
 import matplotlib
 
@@ -9,388 +9,325 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from .config import ReportConfig
 from .metrics import GROUP, summarize
-from .utils import RANDKB
-
-DETAIL = [
-    ("accuracy", "Acc.", True),
-    ("balanced_accuracy", "Bal. acc.", True),
-    ("f1_macro", "F1 macro", True),
-    ("f1_true", "F1 YES", True),
-    ("f1_false", "F1 NO", True),
-    ("tp", "TP", False),
-    ("tn", "TN", False),
-    ("fp", "FP", False),
-    ("fn", "FN", False),
-    ("rmse", "RMSE", False),
-    ("mae", "MAE", False),
-    ("input_tokens", "In tok.", False),
-    ("output_tokens", "Out tok.", False),
-    ("llm_calls", "Calls", False),
-]
 
 
-def method_label(name: str) -> str:
-    """Readable method name: ``few_shot_cot-k10_random`` becomes ``Few-shot CoT (k=10)``."""
-    m = re.match(r"(zero_shot|few_shot)(_cot)?(?:-k(\d+)_(\w+))?$", name)
+def label(name) -> str:
+    """Readable name for a method (``few_shot_cot-k10_random`` becomes ``Few-shot CoT (k=10)``) or a depth."""
+    if isinstance(name, (int, float, np.integer, np.floating)) and not isinstance(
+        name, bool
+    ):
+        return "NO" if name < 0 else str(int(name))
+    m = re.match(r"(zero_shot|few_shot)(_cot)?(?:-k(\d+)_(\w+))?$", str(name))
     if not m:
-        return name.replace("_", " ").title()
-    base = "Zero-shot" if m.group(1) == "zero_shot" else "Few-shot"
-    cot = " CoT" if m.group(2) else ""
-    k = (
-        f" (k={m.group(3)}{', KATE' if m.group(4) and m.group(4).startswith('kate') else ''})"
-        if m.group(3)
-        else ""
+        return str(name)
+    kate = ", KATE" if m.group(4) == "kate" else ""
+    return (
+        ("Zero-shot" if m.group(1) == "zero_shot" else "Few-shot")
+        + (" CoT" if m.group(2) else "")
+        + (f" (k={m.group(3)}{kate})" if m.group(3) else "")
     )
-    return base + cot + k
 
 
-def method_order(names) -> List[str]:
-    """Methods in the order zero-shot, zero-shot CoT, few-shot, few-shot CoT, then NeSy methods."""
-    rank = {"zero_shot": 0, "zero_shot_cot": 1, "few_shot": 2, "few_shot_cot": 3}
-    return sorted(dict.fromkeys(names), key=lambda n: (rank.get(n.split("-")[0], 4), n))
-
-
-def suffix(dataset: str) -> str:
-    """File-name suffix: none for RandKB, ``_<name>`` for a baseline."""
-    return "" if dataset == RANDKB else f"_{dataset}"
-
-
-def tex(s) -> str:
-    return re.sub(r"([_&%#$])", r"\\\1", str(s))
-
-
-class PaperReport:
-    """Tables (LaTeX, booktabs) and figures for the paper, built from the records.
+class Report:
+    """Excel workbooks, LaTeX tables (booktabs) and figures for the paper.
 
     Parameters
     ----------
-    cfg : ReportConfig
-        Output folder, the method drawn in by-depth figures, figure format and decimals.
-
-    Notes
-    -----
-    Every table shows mean ± standard deviation over the repeated samples.
-    Rates are in percent. Tables need ``\\usepackage{booktabs}`` and
-    ``\\usepackage{graphicx}``; each is written to its own ``.tex`` file for ``\\input``.
+    out_dir : str
+        Folder for every file written.
+    decimals : int, default=1
+        Decimals for percentages.
+    figure_format : str, default="pdf"
     """
 
-    def __init__(self, cfg: ReportConfig):
-        self.cfg = cfg
-        os.makedirs(cfg.out_dir, exist_ok=True)
+    def __init__(self, out_dir: str, decimals: int = 1, figure_format: str = "pdf"):
+        self.out_dir = out_dir
+        self.decimals = decimals
+        self.figure_format = figure_format
+        os.makedirs(out_dir, exist_ok=True)
 
-    def _pm(self, mean: float, std: float, pct: bool = True, bold: bool = False) -> str:
-        if pd.isna(mean):
-            return "--"
-        k = 100 if pct else 1
-        d = self.cfg.decimals if pct else 2
-        s = (
-            f"{mean * k:.{d}f} $\\pm$ {std * k:.{d}f}"
-            if not pd.isna(std)
-            else f"{mean * k:.{d}f}"
-        )
-        return f"\\textbf{{{s}}}" if bold else s
+    def excel(self, records: pd.DataFrame, name: str = "results") -> str:
+        """Write ``<name>.xlsx`` with the sheets ``summary``, ``by_depth`` and ``records``.
 
-    def _num(self, v: float, decimals: int = 1) -> str:
-        return "--" if pd.isna(v) else f"{v:,.{decimals}f}"
-
-    def _write(self, name: str, body: str) -> str:
-        path = os.path.join(self.cfg.out_dir, f"{name}.tex")
-        with open(path, "w") as f:
-            f.write(body)
+        Returns
+        -------
+        str
+            Path of the workbook.
+        """
+        path = os.path.join(self.out_dir, f"{name}.xlsx")
+        with pd.ExcelWriter(path) as xl:
+            summarize(records).to_excel(xl, sheet_name="summary", index=False)
+            randkb = records[records["family"] == "randkb"]
+            if len(randkb):
+                summarize(randkb, GROUP + ("depth",)).to_excel(
+                    xl, sheet_name="by_depth", index=False
+                )
+            records.drop(columns=["response"], errors="ignore").to_excel(
+                xl, sheet_name="records", index=False
+            )
         return path
 
-    def _table(
+    def table(
         self,
-        spec: str,
-        header: str,
-        rows: List[str],
+        summary: pd.DataFrame,
+        rows: str,
+        cols: str,
+        name: str,
         caption: str,
-        label: str,
-        wide: Optional[bool] = None,
-    ) -> str:
-        if wide is None:
-            wide = len(spec) > 7
-        env = "table*" if wide else "table"
-        inner = (
-            f"\\begin{{tabular}}{{{spec}}}\n\\toprule\n{header} \\\\\n\\midrule\n"
-            + "\n".join(rows)
+        value: str = "accuracy",
+        bold_best: bool = True,
+    ) -> pd.DataFrame:
+        """Pivot one metric into a LaTeX table of mean ± std, written to ``<name>.tex``.
+
+        Parameters
+        ----------
+        summary : DataFrame
+            Output of ``summarize``, filtered to what the table should show.
+        rows, cols : str
+            Columns of `summary` for the table rows and columns, e.g.
+            ``"model"`` and ``"dataset"``, or ``"model"`` and ``"depth"``.
+        name : str
+            File name without extension; also used in the LaTeX label.
+        caption : str
+        value : str, default="accuracy"
+            Metric to show. Rates are printed in percent.
+        bold_best : bool, default=True
+            Bold the highest value of each column.
+
+        Returns
+        -------
+        DataFrame
+            The table as printed, also saved as ``<name>.csv``.
+        """
+        pct = value not in (
+            "rmse",
+            "mae",
+            "input_tokens",
+            "output_tokens",
+            "reasoning_tokens",
+            "seconds",
+            "cost_usd",
+            "invalid",
+        )
+        k, d = (100, self.decimals) if pct else (1, 2)
+
+        def order(col):
+            keys = list(dict.fromkeys(summary[col]))
+            if col == "depth":
+                return sorted(keys)
+            if col == "method":
+                rank = {
+                    "zero_shot": 0,
+                    "zero_shot_cot": 1,
+                    "few_shot": 2,
+                    "few_shot_cot": 3,
+                }
+                return sorted(keys, key=lambda m: rank.get(m.split("-")[0], 4))
+            if col == "dataset":
+                return sorted(keys, key=lambda d: d != "RandKB")
+            return keys
+
+        row_keys, col_keys = order(rows), order(cols)
+        best = summary.groupby(cols)[value].max()
+        cells, plain = {}, {}
+        for r in row_keys:
+            for c in col_keys:
+                hit = summary[(summary[rows] == r) & (summary[cols] == c)]
+                if hit.empty or pd.isna(hit[value].iloc[0]):
+                    cells[(r, c)] = plain[(r, c)] = "--"
+                    continue
+                mean, std = hit[value].iloc[0], hit[f"{value}_std"].iloc[0]
+                plain[(r, c)] = f"{mean * k:.{d}f} ± {std * k:.{d}f}"
+                text = f"{mean * k:.{d}f} $\\pm$ {std * k:.{d}f}"
+                cells[(r, c)] = (
+                    f"\\textbf{{{text}}}" if bold_best and mean == best[c] else text
+                )
+        head = []
+        for c in col_keys:
+            h = label(c)
+            if cols == "depth":
+                h += f" ({int(summary.loc[summary[cols] == c, 'count'].max())})"
+            head.append(h)
+        esc = lambda s: re.sub(r"([_&%#])", r"\\\1", str(s))
+        lines = [
+            f"{esc(rows.replace('_', ' ').title())} & "
+            + " & ".join(esc(h) for h in head)
+            + " \\\\",
+            "\\midrule",
+        ]
+        for r in row_keys:
+            lines.append(
+                f"{esc(label(r))} & "
+                + " & ".join(cells[(r, c)] for c in col_keys)
+                + " \\\\"
+            )
+        spec = "l" + "c" * len(col_keys)
+        body = (
+            f"\\begin{{tabular}}{{{spec}}}\n\\toprule\n"
+            + "\n".join(lines)
             + "\n\\bottomrule\n\\end{tabular}"
         )
-        if wide:
-            inner = "\\resizebox{\\textwidth}{!}{%\n" + inner + "}"
-        return f"\\begin{{{env}}}[t]\n\\centering\n\\small\n\\caption{{{caption}}}\\label{{{label}}}\n{inner}\n\\end{{{env}}}\n"
-
-    def table_main(self, s: pd.DataFrame) -> Optional[str]:
-        """Accuracy on RandKB of every model (rows) and method (columns)."""
-        s = s[s.family == "randkb"]
-        if s.empty:
-            return None
-        methods, models = method_order(s.method), list(dict.fromkeys(s.model))
-        best = s.groupby("method").accuracy.max()
-        rows = []
-        for mo in models:
-            cells = []
-            for me in methods:
-                r = s[(s.model == mo) & (s.method == me)]
-                if r.empty:
-                    cells.append("--")
-                    continue
-                r = r.iloc[0]
-                cells.append(
-                    self._pm(r.accuracy, r.accuracy_std, bold=r.accuracy == best[me])
-                )
-            rows.append(f"{tex(mo)} & " + " & ".join(cells) + " \\\\")
-        n = s["n_samples"].max()
-        return self._write(
-            "tab_randkb_main",
-            self._table(
-                "l" + "c" * len(methods),
-                "Model & " + " & ".join(tex(method_label(m)) for m in methods),
-                rows,
-                f"Accuracy (\\%) on RandKB, mean $\\pm$ standard deviation over {n} samples per query. Best per column in bold.",
-                "tab:randkb-main",
-            ),
+        env = "table*" if len(col_keys) > 5 else "table"
+        if len(col_keys) > 5:
+            body = "\\resizebox{\\textwidth}{!}{%\n" + body + "}"
+        tex = f"\\begin{{{env}}}[t]\n\\centering\n\\small\n\\caption{{{caption}}}\\label{{tab:{name}}}\n{body}\n\\end{{{env}}}\n"
+        with open(os.path.join(self.out_dir, f"{name}.tex"), "w") as f:
+            f.write(tex)
+        out = pd.DataFrame(
+            [[plain[(r, c)] for c in col_keys] for r in row_keys],
+            index=[label(r) for r in row_keys],
+            columns=head,
         )
+        out.to_csv(os.path.join(self.out_dir, f"{name}.csv"))
+        return out
 
-    def table_detail(self, s: pd.DataFrame, family: str = "randkb") -> List[str]:
-        """Every metric for each model and method, one table per dataset."""
-        paths = []
-        for d, g in s[s.family == family].groupby("dataset"):
-            cols = [(k, h, p) for k, h, p in DETAIL if k in g and g[k].notna().any()]
-            header = "Model & Method & " + " & ".join(h for _, h, _ in cols)
-            rows = []
-            g = g.assign(
-                _o=g.method.map({m: i for i, m in enumerate(method_order(g.method))})
-            ).sort_values(["model", "_o"], kind="stable")
-            for r in g.itertuples():
-                cells = [
-                    (
-                        self._pm(getattr(r, k), getattr(r, f"{k}_std"), pct=True)
-                        if p
-                        else self._num(
-                            getattr(r, k), 2 if k in ("rmse", "mae", "llm_calls") else 1
-                        )
-                    )
-                    for k, _, p in cols
-                ]
-                rows.append(
-                    f"{tex(r.model)} & {tex(method_label(r.method))} & "
-                    + " & ".join(cells)
-                    + " \\\\"
-                )
-            paths.append(
-                self._write(
-                    f"tab_{family}_metrics{suffix(d)}",
-                    self._table(
-                        "ll" + "c" * len(cols),
-                        header,
-                        rows,
-                        f"All metrics on {tex(d)}. Rates in \\%, mean $\\pm$ standard deviation over samples; "
-                        "TP/TN/FP/FN, RMSE and MAE (predicted steps vs. gold depth), tokens and LLM calls are means per query.",
-                        f"tab:{family}-metrics{suffix(d).replace('_', '-')}",
-                    ),
-                )
-            )
-        return paths
+    def depth_figure(
+        self,
+        summary_depth: pd.DataFrame,
+        series: str,
+        name: str,
+        title: str = "",
+        metric: str = "accuracy",
+        ylabel: str = "Accuracy (%)",
+    ) -> str:
+        """Line plot of `metric` by proof depth, one line per `series` value, with a ±1 std band.
 
-    def table_depth(self, sd: pd.DataFrame) -> List[str]:
-        """Accuracy on RandKB by reasoning step for `figure_method`."""
-        paths = []
-        sd = sd[(sd.family == "randkb") & (sd.method == self.cfg.figure_method)]
-        for d, g in sd.groupby("dataset"):
-            depths = sorted(g.depth.unique())
-            counts = g.groupby("depth")["count"].max()
-            head = " & ".join(
-                ("NO" if k < 0 else str(k)) + f" ({counts[k]})" for k in depths
-            )
-            rows = []
-            for mo, gm in g.groupby("model", sort=False):
-                by = gm.set_index("depth")
-                cells = [
-                    (
-                        self._pm(by.accuracy[k], by.accuracy_std[k])
-                        if k in by.index
-                        else "--"
-                    )
-                    for k in depths
-                ]
-                rows.append(f"{tex(mo)} & " + " & ".join(cells) + " \\\\")
-            paths.append(
-                self._write(
-                    f"tab_randkb_depth{suffix(d)}",
-                    self._table(
-                        "l" + "c" * len(depths),
-                        "Model & " + head,
-                        rows,
-                        f"Accuracy (\\%) on RandKB by reasoning steps with {tex(method_label(self.cfg.figure_method))} prompting. "
-                        "Column headers give the proof depth and the number of queries; NO = queries that are not derivable.",
-                        "tab:randkb-depth",
-                    ),
-                )
-            )
-        return paths
+        Queries that are not derivable (depth -1) are left out.
 
-    def table_baselines(self, s: pd.DataFrame) -> Optional[str]:
-        """Accuracy of each model and method on the established benchmarks."""
-        g = s[s.family == "baseline"]
-        if g.empty:
-            return None
-        datasets = list(dict.fromkeys(g.dataset))
-        best = g.groupby("dataset").accuracy.max()
-        rows = []
-        g = g.assign(
-            _o=g.method.map({m: i for i, m in enumerate(method_order(g.method))})
-        ).sort_values(["model", "_o"], kind="stable")
-        for (mo, me), gm in g.groupby(["model", "method"], sort=False):
-            by = gm.set_index("dataset")
-            cells = [
-                (
-                    self._pm(
-                        by.accuracy[d],
-                        by.accuracy_std[d],
-                        bold=by.accuracy[d] == best[d],
-                    )
-                    if d in by.index
-                    else "--"
-                )
-                for d in datasets
-            ]
-            rows.append(
-                f"{tex(mo)} & {tex(method_label(me))} & " + " & ".join(cells) + " \\\\"
-            )
-        return self._write(
-            "tab_baselines",
-            self._table(
-                "ll" + "c" * len(datasets),
-                "Model & Method & " + " & ".join(tex(d) for d in datasets),
-                rows,
-                "Accuracy (\\%) on established benchmarks, mean $\\pm$ standard deviation over samples.",
-                "tab:baselines",
-                wide=False,
-            ),
-        )
+        Parameters
+        ----------
+        summary_depth : DataFrame
+            Output of ``summarize(..., by=GROUP + ("depth",))``, filtered to RandKB.
+        series : str
+            Column that defines the lines, e.g. ``"model"`` or ``"method"``.
+        name : str
+            File name without extension.
+        title : str, default=""
+        metric : str, default="accuracy"
+        ylabel : str, default="Accuracy (%)"
 
-    def table_cost(self, s: pd.DataFrame) -> Optional[str]:
-        """Mean input tokens, output tokens and LLM calls per query, by model and method."""
-        if s.empty:
-            return None
-        g = (
-            s.groupby(["model", "method", "family"], sort=False)[
-                ["input_tokens", "output_tokens", "llm_calls"]
-            ]
-            .mean()
-            .reset_index()
-        )
-        rows = [
-            f"{tex(r.model)} & {tex(method_label(r.method))} & {tex(r.family)} & {self._num(r.input_tokens, 0)} & "
-            f"{self._num(r.output_tokens, 0)} & {self._num(r.llm_calls, 2)} \\\\"
-            for r in g.itertuples()
-        ]
-        return self._write(
-            "tab_cost",
-            self._table(
-                "lllrrr",
-                "Model & Method & Data & In tok. & Out tok. & Calls",
-                rows,
-                "Mean cost per query, averaged over datasets.",
-                "tab:cost",
-                wide=False,
-            ),
-        )
-
-    def _save(self, fig, name: str) -> str:
-        path = os.path.join(self.cfg.out_dir, f"{name}.{self.cfg.figure_format}")
+        Returns
+        -------
+        str
+            Path of the figure.
+        """
+        df = summary_depth[summary_depth["depth"] > 0]
+        pct = 1 if metric.endswith(("tokens", "seconds")) else 100
+        fig, ax = plt.subplots(figsize=(5, 3.3))
+        for key, g in df.groupby(series, sort=False):
+            g = g.sort_values("depth")
+            y, e = g[metric] * pct, g[f"{metric}_std"].fillna(0) * pct
+            ax.plot(g["depth"], y, marker="o", ms=3, label=label(key))
+            ax.fill_between(g["depth"], y - e, y + e, alpha=0.15)
+        ax.xaxis.get_major_locator().set_params(integer=True)
+        ax.set_xlabel("Proof depth (reasoning steps)")
+        ax.set_ylabel(ylabel)
+        if pct == 100:
+            ax.set_ylim(0, 100)
+        ax.grid(alpha=0.3)
+        ax.legend(frameon=False, fontsize=7)
+        if title:
+            ax.set_title(title, fontsize=9)
         fig.tight_layout()
+        path = os.path.join(self.out_dir, f"{name}.{self.figure_format}")
         fig.savefig(path, bbox_inches="tight")
         plt.close(fig)
         return path
 
-    def figure_depth(
-        self, sd: pd.DataFrame, metric: str = "accuracy", ylabel: str = "Accuracy (%)"
-    ) -> List[str]:
-        """Line plot of `metric` by proof depth, one line per model, with a ±1 std band."""
-        paths = []
-        sd = sd[
-            (sd.family == "randkb")
-            & (sd.method == self.cfg.figure_method)
-            & (sd.depth > 0)
-        ]
-        for d, g in sd.groupby("dataset"):
-            fig, ax = plt.subplots(figsize=(4.8, 3.2))
-            for mo, gm in g.groupby("model", sort=False):
-                gm = gm.sort_values("depth")
-                pct = 1 if metric.endswith("tokens") else 100
-                y, e = gm[metric] * pct, gm[f"{metric}_std"].fillna(0) * pct
-                ax.plot(gm.depth, y, marker="o", ms=3, label=mo)
-                ax.fill_between(gm.depth, y - e, y + e, alpha=0.15)
-            ax.xaxis.get_major_locator().set_params(integer=True)
-            ax.set_xlabel("Proof depth (reasoning steps)")
-            ax.set_ylabel(ylabel)
-            if not metric.endswith("tokens"):
-                ax.set_ylim(0, 100)
-            ax.grid(alpha=0.3)
-            ax.legend(frameon=False, fontsize=8)
-            ax.set_title(f"{d}, {method_label(self.cfg.figure_method)}", fontsize=9)
-            paths.append(self._save(fig, f"fig_{metric}_by_depth{suffix(d)}"))
-        return paths
+    def cost_table(
+        self, records: pd.DataFrame, name: str = "tab_cost", by: Optional[list] = None
+    ) -> pd.DataFrame:
+        """Performance and cost per model and method, over every dataset in `records`.
 
-    def figure_methods(self, s: pd.DataFrame) -> List[str]:
-        """Grouped bars of accuracy by model and method, with ±1 std error bars."""
-        paths = []
-        for (fam, d), g in s.groupby(["family", "dataset"]):
-            models, methods = list(dict.fromkeys(g.model)), method_order(g.method)
-            x, w = np.arange(len(models)), 0.8 / max(len(methods), 1)
-            fig, ax = plt.subplots(figsize=(1.2 + 1.1 * len(models), 3.2))
-            for i, me in enumerate(methods):
-                gm = g[g.method == me].set_index("model").reindex(models)
-                ax.bar(
-                    x + i * w - 0.4 + w / 2,
-                    gm.accuracy * 100,
-                    w,
-                    yerr=gm.accuracy_std * 100,
-                    capsize=2,
-                    label=method_label(me),
-                )
-            ax.set_xticks(x, models, rotation=15)
-            ax.set_ylabel("Accuracy (%)")
-            ax.set_ylim(0, 100)
-            ax.grid(axis="y", alpha=0.3)
-            ax.legend(frameon=False, fontsize=7, ncol=2)
-            ax.set_title(d, fontsize=9)
-            paths.append(self._save(fig, f"fig_methods{suffix(d)}"))
-        return paths
-
-    def build(self, records: pd.DataFrame) -> Dict[str, List[str]]:
-        """Write every table and figure.
+        Columns: accuracy on RandKB, mean accuracy over the baselines, answers,
+        mean input, output and reasoning tokens per call, mean seconds per call,
+        total hours and total cost in USD (when prices are set in ``ModelConfig``).
+        Written to ``<name>.tex`` and ``<name>.csv``.
 
         Parameters
         ----------
         records : DataFrame
-            Output of ``Benchmark.run`` or ``records.csv``.
+            Records of one or several experiments.
+        name : str, default="tab_cost"
+        by : list of str or None, default=None
+            Grouping; None uses ``["model", "method"]``.
 
         Returns
         -------
-        dict
-            ``{"tables": [...], "figures": [...]}`` with the written paths.
+        DataFrame
         """
-        s = summarize(records)
-        sd = summarize(records, GROUP + ("depth",))
-        s.to_csv(os.path.join(self.cfg.out_dir, "summary.csv"), index=False)
-        sd.to_csv(os.path.join(self.cfg.out_dir, "summary_by_depth.csv"), index=False)
-        tables = [
-            self.table_main(s),
-            *self.table_detail(s, "randkb"),
-            *self.table_detail(s, "baseline"),
-            *self.table_depth(sd),
-            self.table_baselines(s),
-            self.table_cost(s),
+        by = by or ["model", "method"]
+        s = summarize(records, list(dict.fromkeys(by + ["family", "dataset"])))
+        acc = s.pivot_table(
+            index=by, columns="family", values="accuracy", aggfunc="mean"
+        )
+        num = records.assign(
+            **{
+                c: pd.to_numeric(records[c], errors="coerce")
+                for c in (
+                    "input_tokens",
+                    "output_tokens",
+                    "reasoning_tokens",
+                    "seconds",
+                    "cost_usd",
+                )
+            }
+        )
+        g = num.groupby(by, sort=False)
+        out = pd.DataFrame(
+            {
+                "RandKB acc. (%)": acc.get("randkb", pd.Series(dtype=float)) * 100,
+                "Baselines acc. (%)": acc.get("baseline", pd.Series(dtype=float)) * 100,
+                "Answers": g.size(),
+                "In tok.": g["input_tokens"].mean(),
+                "Out tok.": g["output_tokens"].mean(),
+                "Reasoning tok.": g["reasoning_tokens"].mean(),
+                "Sec. / call": g["seconds"].mean(),
+                "Total hours": g["seconds"].sum() / 3600,
+                "Total USD": g["cost_usd"].sum(min_count=1),
+            }
+        ).reindex(g.size().index)
+        out.to_csv(os.path.join(self.out_dir, f"{name}.csv"))
+        fmt = {
+            "Answers": "{:,.0f}",
+            "In tok.": "{:,.0f}",
+            "Out tok.": "{:,.0f}",
+            "Reasoning tok.": "{:,.0f}",
+            "Sec. / call": "{:.2f}",
+            "Total hours": "{:.2f}",
+            "Total USD": "{:.2f}",
+        }
+        esc = lambda s: re.sub(r"([_&%#])", r"\\\1", str(s))
+        lines = [
+            " & ".join(esc(b.title()) for b in by)
+            + " & "
+            + " & ".join(esc(c) for c in out.columns)
+            + " \\\\",
+            "\\midrule",
         ]
-        figures = [
-            *self.figure_depth(sd),
-            *self.figure_depth(sd, "f1_true", "F1 on YES queries (%)"),
-            *self.figure_depth(sd, "output_tokens", "Output tokens per query"),
-            *self.figure_methods(s),
-        ]
-        return {"tables": [t for t in tables if t], "figures": figures}
+        for idx, r in out.iterrows():
+            idx = idx if isinstance(idx, tuple) else (idx,)
+            vals = [
+                "--" if pd.isna(v) else fmt.get(c, "{:.1f}").format(v)
+                for c, v in r.items()
+            ]
+            lines.append(
+                " & ".join(esc(label(i)) for i in idx)
+                + " & "
+                + " & ".join(vals)
+                + " \\\\"
+            )
+        spec = "l" * len(by) + "r" * len(out.columns)
+        tex = (
+            "\\begin{table*}[t]\n\\centering\n\\small\n\\caption{Performance and cost per model and method. "
+            "Tokens and seconds are means per call.}\\label{tab:"
+            + name
+            + "}\n\\resizebox{\\textwidth}{!}{%\n"
+            f"\\begin{{tabular}}{{{spec}}}\n\\toprule\n"
+            + "\n".join(lines)
+            + "\n\\bottomrule\n\\end{tabular}}\n\\end{table*}\n"
+        )
+        with open(os.path.join(self.out_dir, f"{name}.tex"), "w") as f:
+            f.write(tex)
+        return out

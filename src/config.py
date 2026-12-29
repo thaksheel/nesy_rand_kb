@@ -5,37 +5,6 @@ from .prompts import Prompt
 
 
 @dataclass
-class PreprocessConfig:
-    """Where the raw RandKB files are and where the combined files go.
-
-    Parameters
-    ----------
-    run : bool, default=True
-        Run the preprocessing step before the evaluation.
-    raw_dir : str, default="./data/kb"
-        Folder holding the raw per-KB files.
-    out_dir : str, default="./data/processed"
-        Folder for the combined ``kbs.csv`` and ``queries.csv``.
-    kb_ids : tuple of int, default=(1, ..., 10)
-        KB numbers to read.
-    kb_template : str, default="{raw_dir}/rand_kb{kb}.txt"
-        Path of one raw KB file. ``{raw_dir}`` and ``{kb}`` are filled in.
-    queries_template : str, default="{raw_dir}/queries{kb}.txt"
-        Path of the raw queries file that goes with KB ``{kb}``.
-    overwrite : bool, default=False
-        Rebuild the combined files even if they already exist.
-    """
-
-    run: bool = True
-    raw_dir: str = "./data/kb"
-    out_dir: str = "./data/processed"
-    kb_ids: Tuple[int, ...] = tuple(range(1, 11))
-    kb_template: str = "{raw_dir}/rand_kb{kb}.txt"
-    queries_template: str = "{raw_dir}/queries{kb}.txt"
-    overwrite: bool = False
-
-
-@dataclass
 class ModelConfig:
     """One model to evaluate.
 
@@ -51,19 +20,26 @@ class ModelConfig:
         Environment variable holding the API token. None picks
         ``OPENAI_TOKEN``, ``ANTHROPIC_TOKEN`` or ``HF_TOKEN`` from `provider`.
     temperature : float, default=1.0
-        Sampling temperature. Ignored by reasoning models that reject it.
+        Sampling temperature. Not sent to OpenAI reasoning models or Claude 5 models.
     max_new_tokens : int, default=16384
-        Output-token limit per call.
-    reasoning_effort : {"none", "low", "medium", "high", "xhigh"} or None, default="medium"
-        Reasoning effort for OpenAI reasoning models and Claude 5 models.
-    reasoning_summary : {"auto", "concise", "detailed"} or None, default=None
-        Ask the provider to return a summary of its reasoning.
+        Output-token limit per call, thinking included.
+    reasoning : bool, default=False
+        Whether the model can reason before answering (GPT-5/6, o-series,
+        Claude, Qwen3 and later). Decides which of the two efforts below is sent.
+    reasoning_effort : str or None, default="medium"
+        OpenAI effort when the prompt asks for thinking (chain-of-thought methods).
+    no_thinking_effort : str or None, default="none"
+        OpenAI effort when the prompt does not ask for thinking. ``"none"``
+        works for GPT-5.1 and later, ``"minimal"`` for GPT-5. None sends no
+        effort, so the model uses its default and may still reason.
     load_in_4bit : bool, default=False
         Load Hugging Face models in 4-bit.
+    adapter_path : str or None, default=None
+        LoRA adapter loaded on top of a Hugging Face model, e.g. after fine-tuning.
     answer_reserve : int, default=1024
-        Tokens kept for the final answer after a Qwen-style ``<think>`` block.
-    max_workers : int, default=8
-        Parallel API calls. Hugging Face models always run one call at a time.
+        Tokens kept for the final answer when a thinking budget applies.
+    price_in, price_out : float or None, default=None
+        USD per million input and output tokens, for the cost columns.
     max_retries : int, default=6
         Retries on API errors such as rate limits.
     """
@@ -74,122 +50,126 @@ class ModelConfig:
     token_env: Optional[str] = None
     temperature: float = 1.0
     max_new_tokens: int = 16384
+    reasoning: bool = False
     reasoning_effort: Optional[str] = "medium"
-    reasoning_summary: Optional[str] = None
+    no_thinking_effort: Optional[str] = "none"
     load_in_4bit: bool = False
+    adapter_path: Optional[str] = None
     answer_reserve: int = 1024
-    max_workers: int = 8
+    price_in: Optional[float] = None
+    price_out: Optional[float] = None
     max_retries: int = 6
 
 
 @dataclass
-class BaselineConfig:
-    """Established benchmarks evaluated next to RandKB.
+class DataConfig:
+    """Where the RandKB and baseline files are.
 
     Parameters
     ----------
-    run : bool, default=True
-        Evaluate the baselines.
-    data_dir : str, default="./data/baselines"
+    raw_dir : str, default="./data/kb"
+        Folder with the raw ``rand_kb{i}.txt`` and ``queries{i}.txt`` files.
+    processed_dir : str, default="./data/processed"
+        Folder for the combined ``kbs.csv`` and ``queries.csv``.
+    kb_ids : tuple of int, default=(1, ..., 10)
+        KB numbers to read.
+    kb_template, queries_template : str
+        Paths of one raw KB file and its queries file; ``{raw_dir}`` and ``{kb}`` are filled in.
+    rebuild : bool, default=False
+        Rebuild the combined files even if they exist.
+    baseline_dir : str, default="./data/baselines"
         Folder with ``<name>/<split>.json`` in the Logic-LM / Aristotle format.
-    datasets : tuple of str, default=("ProntoQA", "ProofWriter", "LogicNLI")
-        Benchmarks to load.
-    split : str, default="dev"
-        File name of the split, without ``.json``.
-    limit : int or None, default=None
-        Keep only the first `limit` problems of each benchmark.
-    num_examples : int or None, default=2
-        Few-shot examples per prompt for the baselines, whose problems are long.
-        None uses the prompt's own `num_examples`.
+    baselines : tuple of str, default=("ProntoQA", "ProofWriter", "LogicNLI")
+        Baseline benchmarks to load.
+    baseline_split : str, default="dev"
+        File name of the baseline split, without ``.json``.
+    baseline_limit : int or None, default=None
+        Keep only the first problems of each baseline.
     """
 
-    run: bool = True
-    data_dir: str = "./data/baselines"
-    datasets: Tuple[str, ...] = ("ProntoQA", "ProofWriter", "LogicNLI")
-    split: str = "dev"
-    limit: Optional[int] = None
-    num_examples: Optional[int] = 2
+    raw_dir: str = "./data/kb"
+    processed_dir: str = "./data/processed"
+    kb_ids: Tuple[int, ...] = tuple(range(1, 11))
+    kb_template: str = "{raw_dir}/rand_kb{kb}.txt"
+    queries_template: str = "{raw_dir}/queries{kb}.txt"
+    rebuild: bool = False
+    baseline_dir: str = "./data/baselines"
+    baselines: Tuple[str, ...] = ("ProntoQA", "ProofWriter", "LogicNLI")
+    baseline_split: str = "dev"
+    baseline_limit: Optional[int] = None
 
 
 @dataclass
 class EvalConfig:
-    """What to evaluate on RandKB and how often.
+    """How the evaluation runs.
 
     Parameters
     ----------
-    run : bool, default=True
-        Evaluate on RandKB, read from the preprocessing output.
-    kb_ids : tuple of int or None, default=None
-        KBs to evaluate. None evaluates every KB in the combined files.
-    limit_per_kb : int or None, default=None
-        Keep only the first `limit_per_kb` queries of each KB, for quick runs.
+    out_dir : str, default="./exports"
+        Folder for raw records, the Excel workbook, tables and figures.
     n_samples : int, default=5
-        Times each query is asked. Metrics are computed per sample and
-        reported as mean and standard deviation over the samples.
+        Times each query is asked; metrics are reported as mean and std over samples.
+    limit_per_kb : int or None, default=None
+        Keep only the first queries of each RandKB KB, for quick runs.
     reference_path : str or None, default=None
         Text file with an example of the expected reasoning, added to RandKB prompts.
-    out_dir : str, default="./exports"
-        Folder for raw records, ``records.csv`` and the summaries.
+    baseline_num_examples : int, default=2
+        Few-shot examples for baseline problems, whose passages are long.
     resume : bool, default=True
-        Skip (query, sample) pairs already saved in the records, so an
-        interrupted run continues where it stopped.
+        Skip (query, sample) pairs already saved, so an interrupted run continues.
     """
 
-    run: bool = True
-    kb_ids: Optional[Tuple[int, ...]] = None
-    limit_per_kb: Optional[int] = None
-    n_samples: int = 5
-    reference_path: Optional[str] = None
     out_dir: str = "./exports"
+    n_samples: int = 5
+    limit_per_kb: Optional[int] = None
+    reference_path: Optional[str] = None
+    baseline_num_examples: int = 2
     resume: bool = True
 
 
 @dataclass
-class ReportConfig:
-    """Tables and figures for the paper.
+class FinetuneConfig:
+    """QLoRA fine-tuning of a Hugging Face model on one training split.
 
     Parameters
     ----------
-    run : bool, default=True
-        Build the tables and figures after the evaluation.
-    out_dir : str, default="./exports/paper"
-        Folder for ``.tex`` tables and figures.
-    figure_method : str, default="zero_shot"
-        Prompting method drawn in the by-depth figures.
-    figure_format : str, default="pdf"
-        File format of the figures.
-    decimals : int, default=1
-        Decimals for percentages in the tables.
+    out_dir : str, default="./exports/finetune/adapters"
+        Folder for one adapter per training set.
+    test_frac : float, default=0.3
+        Share of each dataset held out for testing. RandKB is split by KB.
+    max_train_examples : int or None, default=None
+        Cap on training examples. None uses the size of the smallest training
+        split, so every dataset trains on the same number of examples.
+    epochs : int, default=2
+    learning_rate : float, default=2e-4
+    batch_accumulation : int, default=8
+        Examples per optimizer step (batch size 1 with gradient accumulation).
+    lora_r, lora_alpha : int, default=16, 32
+    lora_dropout : float, default=0.05
+    max_length : int, default=4096
+        Longest training sequence in tokens; longer ones are cut from the left.
+    seed : int, default=0
+        Seed for the split, the subsample and the training order.
     """
 
-    run: bool = True
-    out_dir: str = "./exports/paper"
-    figure_method: str = "zero_shot"
-    figure_format: str = "pdf"
-    decimals: int = 1
+    out_dir: str = "./exports/finetune/adapters"
+    test_frac: float = 0.3
+    max_train_examples: Optional[int] = None
+    epochs: int = 2
+    learning_rate: float = 2e-4
+    batch_accumulation: int = 8
+    lora_r: int = 16
+    lora_alpha: int = 32
+    lora_dropout: float = 0.05
+    max_length: int = 4096
+    seed: int = 0
 
 
 @dataclass
 class Config:
-    """Master configuration, built in the run file.
-
-    Parameters
-    ----------
-    models : list of ModelConfig
-        Models to evaluate, in order.
-    prompts : list of Prompt
-        Prompting strategies, each evaluated with every model.
-    nesy : tuple of str, default=()
-        Names of NeSy methods from ``methods.NESY_METHODS`` to evaluate
-        with every model, e.g. ``("aristotle",)``.
-    preprocess, evaluation, baselines, report
-        Settings of each stage.
-    """
+    """Master configuration of one experiment, built in its run file."""
 
     models: List[ModelConfig]
     prompts: List[Prompt]
-    nesy: Tuple[str, ...] = ()
-    preprocess: PreprocessConfig = field(default_factory=PreprocessConfig)
+    data: DataConfig = field(default_factory=DataConfig)
     evaluation: EvalConfig = field(default_factory=EvalConfig)
-    baselines: BaselineConfig = field(default_factory=BaselineConfig)
-    report: ReportConfig = field(default_factory=ReportConfig)
