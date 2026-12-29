@@ -25,6 +25,13 @@ MODELS = {
     "qwen3.8-27b": ModelConfig(
         "Qwen3.8-27B", "hf", "Qwen/Qwen3.8-27B", temperature=0.6, load_in_4bit=True
     ),
+    "qwen2.5-7b": ModelConfig(
+        "Qwen2.5-7B",
+        "hf",
+        "Qwen/Qwen2.5-7B-Instruct",
+        temperature=0.6,
+        load_in_4bit=True,
+    ),
     "llama3.1-8b": ModelConfig(
         "Llama-3.1-8B",
         "hf",

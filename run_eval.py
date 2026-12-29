@@ -21,15 +21,17 @@ warnings.filterwarnings("ignore")
 logging.set_verbosity_error()
 load_dotenv()
 
+OUT = "./exports/w53"
 cfg = Config(
     models=[
         # MODELS["gpt-4.1"],
         # MODELS["gpt-5.6-luna"],
         # MODELS["gpt-6-luna"],
-        MODELS["llama4-scout-17B"],
-        MODELS["qwen3.8-27b"],
-        MODELS["llama3.1-8b"],
-        MODELS["qwen3-8b"],
+        MODELS["qwen2.5-7b"],
+        # MODELS["qwen3-8b"],
+        # MODELS["qwen3.8-27b"],
+        # MODELS["llama4-scout-17B"],
+        # MODELS["llama3.1-8b"],
     ],
     prompts=[
         Prompt(
@@ -49,10 +51,10 @@ cfg = Config(
         queries_template="{raw_dir}/queries{kb}.txt",
     ),
     evaluation=EvalConfig(
-        n_samples=5,
+        n_samples=1,
         limit_per_kb=None,
         reference_path="./data/reference.txt",
-        out_dir="./exports/w50",
+        out_dir=OUT,
     ),
     baselines=BaselineConfig(
         run=True,
@@ -61,7 +63,7 @@ cfg = Config(
         # datasets=("ProntoQA", "ProofWriter", "LogicNLI"),
         limit=None,
     ),
-    report=ReportConfig(out_dir="./exports/paper", figure_method="zero_shot"),
+    report=ReportConfig(out_dir=f"{OUT}/paper", figure_method="zero_shot"),
 )
 
 if cfg.preprocess.run:
