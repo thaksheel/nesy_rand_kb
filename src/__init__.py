@@ -1,3 +1,4 @@
+from .config import Config, DataConfig, EvalConfig, FinetuneConfig, ModelConfig
 from .prompts import (
     BINARY,
     AnswerFormat,
@@ -6,7 +7,6 @@ from .prompts import (
     PromptBuilder,
     parse_response,
 )
-from .config import Config, DataConfig, EvalConfig, FinetuneConfig, ModelConfig
 from .models import MODELS
 from .data import (
     RANDKB,

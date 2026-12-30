@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Dict, List, Literal, Optional, Sequence, Tuple
 import numpy as np 
 
-from .data import Example
+# from .data import Example
 
 BINARY = ("True", "False")
 

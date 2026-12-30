@@ -1,5 +1,4 @@
 import warnings
-
 from dotenv import load_dotenv
 
 from src import (
@@ -21,22 +20,27 @@ from src import (
 warnings.filterwarnings("ignore")
 load_dotenv()
 
+OUT = "./exports/w53/families"
 cfg = Config(
     models=[
+        MODELS["llama3.1-8b"],
+        MODELS["qwen3-8b"],
         MODELS["qwen2.5-7b"],
         # MODELS["gpt-4.1-nano"],
         # MODELS["gpt-5.5-luna"],
         # MODELS["gpt-6-luna"],
         # MODELS["claude-haiku-4-5"],
         # MODELS["claude-haiku-5-5"],
-        # MODELS["qwen3-8b"],
+        # MODELS["llama4-scout-17B"],
         # MODELS["gemma-3-12b"],
     ],
     prompts=[Prompt(method=Methods.ZERO_SHOT)],
     data=DataConfig(
-        raw_dir="./data/kb", baselines=("ProntoQA", "ProofWriter", "LogicNLI")
+        raw_dir="./data/kb",
+        baselines=("ProntoQA", "ProofWriter"),
+        # raw_dir="./data/kb", baselines=("ProntoQA", "ProofWriter", "LogicNLI") # TODO: error with logicNLI
     ),
-    evaluation=EvalConfig(out_dir="./exports/families", n_samples=5),
+    evaluation=EvalConfig(out_dir=OUT, n_samples=5),
 )
 
 build_randkb(cfg.data)
