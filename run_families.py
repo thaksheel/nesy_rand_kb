@@ -29,10 +29,9 @@ cfg = Config(
         # MODELS["gpt-4.1-nano"],
         # MODELS["gpt-5.5-luna"],
         # MODELS["gpt-6-luna"],
+        # MODELS["gemma-3-12b"],
         # MODELS["claude-haiku-4-5"],
         # MODELS["claude-haiku-5-5"],
-        # MODELS["llama4-scout-17B"],
-        # MODELS["gemma-3-12b"],
     ],
     prompts=[Prompt(method=Methods.ZERO_SHOT)],
     data=DataConfig(
